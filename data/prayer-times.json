@@ -1,7 +1,7 @@
 {
  "source": "https://centralmosque.co.uk/prayer-times/",
  "note": "Begin times only. Asr = Asr I (first Asr time).",
- "updated": "2026-12-01T00:19:35Z",
+ "updated": "2026-12-01T11:43:21Z",
  "hijri": {
   "2026-11-23": "13 Jumādā ath-Thāniya 1448",
   "2026-11-24": "14 Jumādā ath-Thāniya 1448",
@@ -10,7 +10,8 @@
   "2026-11-27": "17 Jumādā ath-Thāniya 1448",
   "2026-11-28": "18 Jumādā ath-Thāniya 1448",
   "2026-11-29": "19 Jumādā ath-Thāniya 1448",
-  "2026-11-30": "20 Jumādā ath-Thāniya 1448"
+  "2026-11-30": "20 Jumādā ath-Thāniya 1448",
+  "2026-12-01": "21 Jumādā ath-Thāniya 1448"
  },
  "days": {
   "2026-11-24": {
