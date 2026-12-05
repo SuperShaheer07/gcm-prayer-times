@@ -216,19 +216,49 @@
   }
 
   /* ---------- Hijri date (as published by GCM) ---------- */
+  // Month names spelled the way GCM spells them.
+  var HIJRI_MONTHS = ["Muḥarram", "Ṣafar", "Rabīʿ al-Awwal", "Rabīʿ ath-Thānī", "Jumādā al-Ūlā",
+    "Jumādā ath-Thāniya", "Rajab", "Shaʿbān", "Ramaḍān", "Shawwāl", "Dhū al-Qaʿdah", "Dhū al-Ḥijjah"];
+  var islamicFmt = null;
+  try {
+    islamicFmt = new Intl.DateTimeFormat("en-GB-u-ca-islamic-umalqura", {
+      timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric"
+    });
+    if ((islamicFmt.resolvedOptions().calendar || "").indexOf("islamic") !== 0) islamicFmt = null;
+  } catch (e) { islamicFmt = null; }
+
+  // The browser's own Islamic calendar for a date: {d, m, y}.
+  function calcHijri(iso) {
+    var p = {};
+    islamicFmt.formatToParts(new Date(iso + "T12:00:00Z")).forEach(function (x) { p[x.type] = x.value; });
+    return { d: parseInt(p.day, 10), m: parseInt(p.month, 10), y: parseInt(p.year, 10) };
+  }
+
   function hijriFor(today) {
     var h = (data && data.hijri) || {};
     if (h[today]) return h[today];
-    // If today's entry hasn't arrived yet, step forward from the latest known one,
-    // but only while it's safe (a Hijri month always has at least 29 days).
     var known = Object.keys(h).filter(function (d) { return d < today; }).sort();
     if (!known.length) return "";
     var last = known[known.length - 1];
-    var gap = daysBetween(last, today);
     var m = /^(\d{1,2})(\s.*)$/.exec(h[last]);
-    if (!m || gap > 3) return "";
+    if (!m) return "";
+    var gap = daysBetween(last, today);
     var day = parseInt(m[1], 10) + gap;
-    return day <= 29 ? day + m[2] : "";
+    // Simple case: still inside the same Hijri month as GCM's last published date
+    // (every Hijri month has at least 29 days).
+    if (day <= 29) return day + m[2];
+    // Otherwise work it out with the browser's Islamic calendar, lined up with GCM's
+    // last published date (GCM can be a day or two off the standard calendar).
+    if (!islamicFmt) return "";
+    try {
+      var gcmDay = parseInt(m[1], 10), shift = null;
+      [0, -1, 1, -2, 2].forEach(function (k) {
+        if (shift === null && calcHijri(addDays(last, k)).d === gcmDay) shift = k;
+      });
+      if (shift === null) return "";
+      var c = calcHijri(addDays(today, shift));
+      return c.d + " " + HIJRI_MONTHS[c.m - 1] + " " + c.y;
+    } catch (e) { return ""; }
   }
 
   /* ---------- Countdown text ---------- */
