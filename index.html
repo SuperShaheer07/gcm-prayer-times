@@ -342,7 +342,7 @@
   function showUpdated() {
     var el = document.getElementById("updated");
     if (!data || !data.updated) { el.textContent = ""; return; }
-    el.textContent = "Times from centralmosque.co.uk · last updated " + updFmt.format(new Date(data.updated)).replace(",", "");
+    el.textContent = "Times from " + (data.backup_used ? "nmic.co.uk (same as GCM)" : "centralmosque.co.uk") + " · last updated " + updFmt.format(new Date(data.updated)).replace(",", "");
   }
 
   /* ---------- Load data; never throw away good data ---------- */

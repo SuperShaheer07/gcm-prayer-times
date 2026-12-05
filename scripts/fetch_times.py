@@ -7,6 +7,10 @@ The times come from the same public feed GCM's own website uses
   https://centralmosque.co.uk/?rest_route=/dpt/v1/prayertime&filter=year   -> every day of the current year
   https://centralmosque.co.uk/  (homepage)                                  -> the Hijri date exactly as GCM shows it
 
+Backup: if GCM's site can't be reached (since 1 Dec 2026 it has been refusing GitHub's
+servers), any missing days are filled from Newton Mearns Islamic Centre's yearly timetable
+(nmic.co.uk), whose begin times are the same as GCM's. GCM always wins when it answers.
+
 Note: the feed's own "hijri_date_convert" field is NOT used. It is one day ahead of
 the Hijri date GCM actually displays (GCM applies its own adjustment on the website).
 
@@ -16,8 +20,10 @@ Safety rules:
 Only the Python standard library is used, so nothing needs installing.
 """
 
+import csv
 import datetime as dt
 import html
+import io
 import json
 import os
 import re
@@ -30,6 +36,8 @@ BASE = "https://centralmosque.co.uk/?rest_route=/dpt/v1/prayertime&filter="
 HOME = "https://centralmosque.co.uk/"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "prayer-times.json")
 LONDON = ZoneInfo("Europe/London")
+NMIC_PAGE = "https://nmic.co.uk/prayer-times/"
+NMIC_CSV_RE = re.compile(r"https://nmic\.co\.uk/wp-content/uploads/\d{4}/\d{2}/[\w-]+\.csv")
 HEADERS = {
     "User-Agent": "GCM-prayer-display/1.0 (GitHub Actions; a few requests per day)",
     "Accept": "application/json",
@@ -114,6 +122,44 @@ def convert_day(raw):
     return date, day
 
 
+def nmic_time(value, pm_below):
+    """NMIC writes times as 12-hour clock without AM/PM. Add 12 hours where the hour is below pm_below."""
+    t = hhmm(value)
+    if not t:
+        return None
+    h = int(t[:2])
+    if h < pm_below:
+        h += 12
+    return f"{h:02d}:{t[3:]}"
+
+
+def get_nmic_days():
+    """All days in NMIC's yearly timetable (the CSV their prayer-times page loads)."""
+    page = get_text(NMIC_PAGE, "text/html")
+    urls = sorted(set(NMIC_CSV_RE.findall(page)))
+    if not urls:
+        raise RuntimeError("could not find the timetable file on nmic.co.uk (layout may have changed)")
+    out = {}
+    for url in urls:
+        for r in csv.DictReader(io.StringIO(get_text(url, "text/csv"))):
+            try:
+                date = dt.date(int(r["YEAR"]), int(r["MONTH"]), int(r["Date"])).isoformat()
+            except (KeyError, TypeError, ValueError):
+                continue  # blank or summary rows
+            d, v = convert_day({
+                "d_date": date,
+                "fajr_begins": nmic_time(r.get("Fajr start"), 0),
+                "sunrise": nmic_time(r.get("Sunrise"), 0),
+                "zuhr_begins": nmic_time(r.get("Zuhr start"), 11),
+                "asr_mithl_1": nmic_time(r.get("Asr 1 start"), 12),
+                "maghrib_begins": nmic_time(r.get("Maghrib start"), 12),
+                "isha_begins": nmic_time(r.get("Isha start"), 12),
+            })
+            if d:
+                out[d] = v
+    return out
+
+
 def rows(payload):
     """The plugin wraps its rows in one or two lists; flatten them."""
     out = []
@@ -184,6 +230,22 @@ def main():
     except Exception as err:  # noqa: BLE001
         errors.append(str(err))
 
+    # 3) Backup: fill any days GCM didn't give us from NMIC's timetable.
+    used_backup = False
+    wanted = [(start + dt.timedelta(days=i)).isoformat() for i in range((end_next - start).days + 1)]
+    missing = [d for d in wanted if d >= today.isoformat() and d not in new_days and d not in days]
+    if missing:
+        try:
+            nmic = get_nmic_days()
+            for d in missing:
+                if d in nmic:
+                    new_days[d] = nmic[d]
+                    used_backup = True
+            if used_backup:
+                log(f"Filled {sum(d in nmic for d in missing)} day(s) from nmic.co.uk (GCM didn't provide them).")
+        except Exception as err:  # noqa: BLE001
+            errors.append("backup nmic.co.uk: " + str(err))
+
     if not new_days:
         log("No usable prayer times were downloaded. Keeping the existing file untouched.")
         for e in errors:
@@ -202,6 +264,7 @@ def main():
 
     out = {
         "source": "https://centralmosque.co.uk/prayer-times/",
+        "backup_used": used_backup,
         "note": "Begin times only. Asr = Asr I (first Asr time).",
         "updated": now.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "hijri": hijri,
