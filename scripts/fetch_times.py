@@ -241,7 +241,9 @@ def main():
                 if d in nmic:
                     new_days[d] = nmic[d]
                     used_backup = True
-            if used_backup:
+            if not used_backup:
+                log(f"Backup nmic.co.uk reached, but it has no times yet for {missing[0]} to {missing[-1]}.")
+            else:
                 log(f"Filled {sum(d in nmic for d in missing)} day(s) from nmic.co.uk (GCM didn't provide them).")
         except Exception as err:  # noqa: BLE001
             errors.append("backup nmic.co.uk: " + str(err))
