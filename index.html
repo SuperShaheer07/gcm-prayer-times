@@ -47,6 +47,8 @@
   .dates { text-align: right; }
   .greg { white-space: nowrap; font-size: 31px; font-weight: 500; color: var(--ink); }
   .hijri { white-space: nowrap; margin-top: 10px; font-size: 30px; font-weight: 500; color: var(--gold-text); min-height: 38px; }
+  .ramadan { white-space: nowrap; margin-top: 6px; font-size: 30px; font-weight: 500; color: #7a3fb0; }
+  .ramadan:empty { display: none; }
 
   .clock {
     margin-top: 70px;
@@ -123,6 +125,7 @@
     <div class="dates">
       <div class="greg" id="greg">&nbsp;</div>
       <div class="hijri" id="hijri"></div>
+      <div class="ramadan" id="ramadan"></div>
     </div>
   </header>
 
@@ -261,6 +264,21 @@
     } catch (e) { return ""; }
   }
 
+  /* ---------- Days till Ramadan (from the Hijri date shown) ---------- */
+  // Counts the full days left before 1 Ramadan, taking Rajab and Sha'ban as 30 days
+  // each (so 1 Rajab shows 59). Shown in Rajab and Sha'ban, "Ramadan Mubarak"
+  // during Ramadan, and hidden the rest of the year.
+  function ramadanLine(hijriText) {
+    var m = /^(\d{1,2})\s+(.+?)\s+\d{4}$/.exec(hijriText || "");
+    if (!m) return "";
+    var d = parseInt(m[1], 10), month = HIJRI_MONTHS.indexOf(m[2]) + 1;
+    if (month === 9) return "Ramadan Mubarak";
+    if (month !== 7 && month !== 8) return "";
+    var left = (30 - d) + (month === 7 ? 30 : 0);
+    if (left <= 0) return "Ramadan begins tomorrow, in shā' Allāh";
+    return left + (left === 1 ? " day" : " days") + " till Ramadan";
+  }
+
   /* ---------- Countdown text ---------- */
   function countdown(secsLeft) {
     var mins = Math.ceil(secsLeft / 60);
@@ -280,7 +298,9 @@
     var today = days[now.date];
     var tomorrow = days[addDays(now.date, 1)];
 
-    document.getElementById("hijri").textContent = hijriFor(now.date);
+    var hijriText = hijriFor(now.date);
+    document.getElementById("hijri").textContent = hijriText;
+    document.getElementById("ramadan").textContent = ramadanLine(hijriText);
 
     var key = now.date + "|" + now.mins + "|" + (data ? data.updated : "");
     var pill = document.getElementById("next");
