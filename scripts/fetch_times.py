@@ -11,6 +11,10 @@ Backup: if GCM's site can't be reached (since 1 Dec 2026 it has been refusing Gi
 servers), any missing days are filled from Newton Mearns Islamic Centre's yearly timetable
 (nmic.co.uk), whose begin times are the same as GCM's. GCM always wins when it answers.
 
+Last resort: around New Year neither site may have next year's times yet. Those days are
+filled with NMIC's times for the same date a year earlier (at most about a minute out) and
+listed under "estimated" in the JSON. They are replaced as soon as real times appear.
+
 Note: the feed's own "hijri_date_convert" field is NOT used. It is one day ahead of
 the Hijri date GCM actually displays (GCM applies its own adjustment on the website).
 
@@ -160,6 +164,28 @@ def get_nmic_days():
     return out
 
 
+def estimate_from_last_year(iso, known):
+    """Times for the same date a year earlier, or None. Corrects for the clocks changing on a different date."""
+    date = dt.date.fromisoformat(iso)
+    try:
+        prev = date.replace(year=date.year - 1)
+    except ValueError:  # 29 February
+        prev = dt.date(date.year - 1, 2, 28)
+    old = known.get(prev.isoformat())
+    if not old:
+        return None
+
+    def offset(d):
+        return dt.datetime(d.year, d.month, d.day, 12, tzinfo=LONDON).utcoffset()
+
+    shift = int((offset(date) - offset(prev)).total_seconds() // 60)
+    out = {}
+    for k, t in old.items():
+        mins = int(t[:2]) * 60 + int(t[3:]) + shift
+        out[k] = f"{mins // 60:02d}:{mins % 60:02d}"
+    return out
+
+
 def rows(payload):
     """The plugin wraps its rows in one or two lists; flatten them."""
     out = []
@@ -197,6 +223,7 @@ def main():
     existing = load_existing()
     days = dict(existing.get("days") or {})
     hijri = dict(existing.get("hijri") or {})
+    estimated = set(existing.get("estimated") or [])
 
     new_days = {}
     errors = []
@@ -233,7 +260,8 @@ def main():
     # 3) Backup: fill any days GCM didn't give us from NMIC's timetable.
     used_backup = False
     wanted = [(start + dt.timedelta(days=i)).isoformat() for i in range((end_next - start).days + 1)]
-    missing = [d for d in wanted if d >= today.isoformat() and d not in new_days and d not in days]
+    missing = [d for d in wanted if d >= today.isoformat() and d not in new_days and (d not in days or d in estimated)]
+    new_estimates = set()
     if missing:
         try:
             nmic = get_nmic_days()
@@ -241,6 +269,13 @@ def main():
                 if d in nmic:
                     new_days[d] = nmic[d]
                     used_backup = True
+                else:
+                    guess = estimate_from_last_year(d, nmic)
+                    if guess:
+                        new_days[d] = guess
+                        new_estimates.add(d)
+            if new_estimates:
+                log(f"Estimated {len(new_estimates)} day(s) from last year's times ({min(new_estimates)} to {max(new_estimates)}).")
             if not used_backup:
                 log(f"Backup nmic.co.uk reached, but it has no times yet for {missing[0]} to {missing[-1]}.")
             else:
@@ -258,6 +293,7 @@ def main():
         log("Warning: GCM's feed did not include today's date.")
 
     days.update(new_days)
+    estimated = (estimated - set(new_days)) | new_estimates
     days = {
         d: v for d, v in sorted(days.items())
         if start.isoformat() <= d <= end_next.isoformat()
@@ -270,6 +306,7 @@ def main():
         "note": "Begin times only. Asr = Asr I (first Asr time).",
         "updated": now.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "hijri": hijri,
+        "estimated": sorted(d for d in estimated if d in days),
         "days": days,
     }
 
