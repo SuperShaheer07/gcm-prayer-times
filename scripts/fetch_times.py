@@ -7,13 +7,11 @@ The times come from the same public feed GCM's own website uses
   https://centralmosque.co.uk/?rest_route=/dpt/v1/prayertime&filter=year   -> every day of the current year
   https://centralmosque.co.uk/  (homepage)                                  -> the Hijri date exactly as GCM shows it
 
-Backup: if GCM's site can't be reached (since 1 Dec 2026 it has been refusing GitHub's
-servers), any missing days are filled from Newton Mearns Islamic Centre's yearly timetable
-(nmic.co.uk), whose begin times are the same as GCM's. GCM always wins when it answers.
-
-Last resort: around New Year neither site may have next year's times yet. Those days are
-filled with NMIC's times for the same date a year earlier (at most about a minute out) and
-listed under "estimated" in the JSON. They are replaced as soon as real times appear.
+If GCM's site can't be reached (since 1 Dec 2026 it has been refusing GitHub's servers):
+  1. Woodfarm Education Centre, Glasgow (wec.org.uk) is used. It runs the same plugin, so
+     its feed has the same format.
+  2. Any days still missing come from Newton Mearns Islamic Centre's yearly timetable (nmic.co.uk).
+GCM always wins when it answers.
 
 Note: the feed's own "hijri_date_convert" field is NOT used. It is one day ahead of
 the Hijri date GCM actually displays (GCM applies its own adjustment on the website).
@@ -39,6 +37,7 @@ from zoneinfo import ZoneInfo
 BASE = "https://centralmosque.co.uk/?rest_route=/dpt/v1/prayertime&filter="
 HOME = "https://centralmosque.co.uk/"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "prayer-times.json")
+WEC_YEAR = "https://wec.org.uk/?rest_route=/dpt/v1/prayertime&filter=year"
 LONDON = ZoneInfo("Europe/London")
 NMIC_PAGE = "https://nmic.co.uk/prayer-times/"
 NMIC_CSV_RE = re.compile(r"https://nmic\.co\.uk/wp-content/uploads/\d{4}/\d{2}/[\w-]+\.csv")
@@ -164,28 +163,6 @@ def get_nmic_days():
     return out
 
 
-def estimate_from_last_year(iso, known):
-    """Times for the same date a year earlier, or None. Corrects for the clocks changing on a different date."""
-    date = dt.date.fromisoformat(iso)
-    try:
-        prev = date.replace(year=date.year - 1)
-    except ValueError:  # 29 February
-        prev = dt.date(date.year - 1, 2, 28)
-    old = known.get(prev.isoformat())
-    if not old:
-        return None
-
-    def offset(d):
-        return dt.datetime(d.year, d.month, d.day, 12, tzinfo=LONDON).utcoffset()
-
-    shift = int((offset(date) - offset(prev)).total_seconds() // 60)
-    out = {}
-    for k, t in old.items():
-        mins = int(t[:2]) * 60 + int(t[3:]) + shift
-        out[k] = f"{mins // 60:02d}:{mins % 60:02d}"
-    return out
-
-
 def rows(payload):
     """The plugin wraps its rows in one or two lists; flatten them."""
     out = []
@@ -223,7 +200,6 @@ def main():
     existing = load_existing()
     days = dict(existing.get("days") or {})
     hijri = dict(existing.get("hijri") or {})
-    estimated = set(existing.get("estimated") or [])
 
     new_days = {}
     errors = []
@@ -257,11 +233,28 @@ def main():
     except Exception as err:  # noqa: BLE001
         errors.append(str(err))
 
-    # 3) Backup: fill any days GCM didn't give us from NMIC's timetable.
-    used_backup = False
     wanted = [(start + dt.timedelta(days=i)).isoformat() for i in range((end_next - start).days + 1)]
-    missing = [d for d in wanted if d >= today.isoformat() and d not in new_days and (d not in days or d in estimated)]
-    new_estimates = set()
+    source = "centralmosque.co.uk" if new_days else existing.get("times_from", "centralmosque.co.uk")
+
+    # 3) Days GCM didn't give us this time: WEC's feed.
+    needed = {d for d in wanted if d >= today.isoformat() and d not in new_days}
+    if needed:
+        try:
+            filled = 0
+            for r in rows(json.loads(get_text(WEC_YEAR, "application/json"))):
+                d, v = convert_day(r)
+                if d in needed:
+                    new_days[d] = v
+                    filled += 1
+            if today.isoformat() in needed and today.isoformat() in new_days:
+                source = "wec.org.uk"
+            log(f"Took {filled} day(s) from wec.org.uk.")
+        except Exception as err:  # noqa: BLE001
+            errors.append("wec.org.uk: " + str(err))
+
+    # 4) Backup: fill any days still missing from NMIC's timetable.
+    used_backup = False
+    missing = [d for d in wanted if d >= today.isoformat() and d not in new_days and d not in days]
     if missing:
         try:
             nmic = get_nmic_days()
@@ -269,17 +262,12 @@ def main():
                 if d in nmic:
                     new_days[d] = nmic[d]
                     used_backup = True
-                else:
-                    guess = estimate_from_last_year(d, nmic)
-                    if guess:
-                        new_days[d] = guess
-                        new_estimates.add(d)
-            if new_estimates:
-                log(f"Estimated {len(new_estimates)} day(s) from last year's times ({min(new_estimates)} to {max(new_estimates)}).")
+                    if d == today.isoformat():
+                        source = "nmic.co.uk"
             if not used_backup:
                 log(f"Backup nmic.co.uk reached, but it has no times yet for {missing[0]} to {missing[-1]}.")
             else:
-                log(f"Filled {sum(d in nmic for d in missing)} day(s) from nmic.co.uk (GCM didn't provide them).")
+                log(f"Filled {sum(d in nmic for d in missing)} day(s) from nmic.co.uk (nobody else provided them).")
         except Exception as err:  # noqa: BLE001
             errors.append("backup nmic.co.uk: " + str(err))
 
@@ -293,7 +281,6 @@ def main():
         log("Warning: GCM's feed did not include today's date.")
 
     days.update(new_days)
-    estimated = (estimated - set(new_days)) | new_estimates
     days = {
         d: v for d, v in sorted(days.items())
         if start.isoformat() <= d <= end_next.isoformat()
@@ -302,11 +289,11 @@ def main():
 
     out = {
         "source": "https://centralmosque.co.uk/prayer-times/",
+        "times_from": source,
         "backup_used": used_backup,
         "note": "Begin times only. Asr = Asr I (first Asr time).",
         "updated": now.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "hijri": hijri,
-        "estimated": sorted(d for d in estimated if d in days),
         "days": days,
     }
 

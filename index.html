@@ -161,7 +161,6 @@
 
   var data = null;
   var lastRenderKey = "";
-  var lastNoteDate = "";
 
   /* ---------- Build the five cards once ---------- */
   var rowsEl = document.getElementById("rows");
@@ -303,8 +302,6 @@
     document.getElementById("hijri").textContent = hijriText;
     document.getElementById("ramadan").textContent = ramadanLine(hijriText);
 
-    if (now.date !== lastNoteDate) { lastNoteDate = now.date; showUpdated(); }
-
     var key = now.date + "|" + now.mins + "|" + (data ? data.updated : "");
     var pill = document.getElementById("next");
 
@@ -365,11 +362,7 @@
   function showUpdated() {
     var el = document.getElementById("updated");
     if (!data || !data.updated) { el.textContent = ""; return; }
-    if ((data.estimated || []).indexOf(ukNow().date) !== -1) {
-      el.textContent = "Estimated from last year's times (may be 1 minute out) · last updated " + updFmt.format(new Date(data.updated)).replace(",", "");
-      return;
-    }
-    el.textContent = "Times from " + (data.backup_used ? "nmic.co.uk (same as GCM)" : "centralmosque.co.uk") + " · last updated " + updFmt.format(new Date(data.updated)).replace(",", "");
+    el.textContent = "Times from " + (data.times_from || "centralmosque.co.uk") + " · last updated " + updFmt.format(new Date(data.updated)).replace(",", "");
   }
 
   /* ---------- Load data; never throw away good data ---------- */
