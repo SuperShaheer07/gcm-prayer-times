@@ -3,7 +3,7 @@
  "times_from": "wec.org.uk",
  "backup_used": false,
  "note": "Begin times only. Asr = Asr I (first Asr time).",
- "updated": "2027-01-01T18:59:55Z",
+ "updated": "2027-01-02T03:20:00Z",
  "hijri": {
   "2026-11-23": "13 Jumādā ath-Thāniya 1448",
   "2026-11-24": "14 Jumādā ath-Thāniya 1448",
@@ -16,14 +16,6 @@
   "2026-12-01": "21 Jumādā ath-Thāniya 1448"
  },
  "days": {
-  "2026-12-25": {
-   "fajr": "06:31",
-   "sunrise": "08:42",
-   "zuhr": "12:23",
-   "asr": "13:35",
-   "maghrib": "15:54",
-   "isha": "18:08"
-  },
   "2026-12-26": {
    "fajr": "06:31",
    "sunrise": "08:42",
